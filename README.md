@@ -6,7 +6,7 @@
 
 Moesif plugin for [LiteLLM](https://github.com/BerriAI/litellm). Works in both **SDK mode** and **proxy mode**.
 
-[Moesif](https://www.moesif.com) is an API analytics and governance platform. This plugin automatically captures LLM requests and responses so you can monitor usage, track costs, enforce governance rules, and analyze traffic by user or company — with no changes to your LLM calls.
+[Moesif](https://www.moesif.com) is an API analytics and governance platform. This plugin automatically captures LLM requests and responses so you can monitor usage, track costs, enforce governance rules, and analyze traffic by user or company with no changes to your LLM calls.
 
 ## What it does
 
@@ -20,16 +20,7 @@ Moesif plugin for [LiteLLM](https://github.com/BerriAI/litellm). Works in both *
 
 ## How it works
 
-Events are queued in memory and flushed to `POST /v1/events/batch` in the background. Failed batches are re-queued automatically.
-
-| | Default | Notes |
-|---|---|---|
-| Batch size | 100 events | Flush triggered early if queue hits this |
-| Flush interval | 2s | Background timer |
-| Governance rules refresh | 60s | Fetched from Moesif `/v1/rules` with ETag caching |
-| Sampling | 100% | Set `sample_rate=10` to capture 10%; events get weight `100/rate` for extrapolation |
-
-In **sync mode** (`litellm.completion`) each event is sent immediately via a blocking HTTP call. In **async mode** (`litellm.acompletion` / proxy) events are batched and flushed on the background timer.
+Events are queued in memory and flushed to `POST /v1/events/batch` in the background. Failed batches are re-queued automatically. Governance rules are fetched from Moesif `/v1/rules` with ETag caching. In **sync mode** (`litellm.completion`) each event is sent immediately via a blocking HTTP call. In **async mode** (`litellm.acompletion` / proxy) events are batched and flushed on a background timer. See `batch_size` and `flush_interval` in the [Configuration reference](#configuration-reference).
 
 ---
 
@@ -132,24 +123,7 @@ curl http://localhost:4000/v1/chat/completions \
 
 ### Virtual keys and teams (recommended for proxy)
 
-Assign LiteLLM virtual keys to teams — the team ID maps to `company_id` in Moesif automatically, no `metadata` needed in every request.
-
-```bash
-# Create a team
-curl http://localhost:4000/team/new \
-  -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
-  -d '{"team_id": "acme-corp"}'
-
-# Generate a virtual key for that team
-curl http://localhost:4000/key/generate \
-  -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
-  -d '{"team_id": "acme-corp"}'
-# → returns "key": "sk-xxxx"
-```
-
-Requests using `sk-xxxx` automatically get `company_id="acme-corp"` in Moesif.
-
-See full examples: [`examples/proxy/`](examples/proxy/)
+Assign LiteLLM virtual keys to teams, the team ID maps to `company_id` in Moesif automatically, no `metadata` needed in every request. Requests using `sk-xxxx` automatically get `company_id="acme-corp"` in Moesif. See full examples: [`examples/proxy/`](examples/proxy/)
 
 ---
 
@@ -179,16 +153,6 @@ First non-`None` value wins.
 | 4 | `metadata.company_id` |
 | 5 | JWT claim (`authorization_company_id_field`) |
 
-### JWT-based identity
-
-```python
-MoesifHandler(
-    authorization_user_id_field="sub",       # default
-    authorization_company_id_field="org_id",
-)
-```
-
-Decodes `Authorization: Bearer <token>` automatically — no secret key needed.
 
 ---
 
@@ -214,13 +178,12 @@ Decodes `Authorization: Bearer <token>` automatically — no secret key needed.
 | `authorization_company_id_field` | `None` | JWT claim for company ID |
 | `skip_event` | `None` | `(kwargs, event) -> bool` — return `True` to drop |
 | `mask_event_model` | `None` | `(kwargs, event) -> event` — mutate before send |
-| `sample_rate` | `100` | 0–100 percentage of events to capture |
-| `moesif_base_url` | `https://api.moesif.net` | Override Moesif endpoint |
-| `debug` | `False` | Print identity resolution debug info |
 
 ---
 
 ## Masking sensitive data
+
+Redact fields from request/response bodies or headers before they are sent to Moesif.
 
 ```python
 MoesifHandler(
@@ -234,6 +197,8 @@ MoesifHandler(
 
 ## Filtering events
 
+Drop specific events from being logged to Moesif entirely.
+
 ```python
 # Only log errors
 MoesifHandler(skip_event=lambda kwargs, event: event["response"]["status"] == 200)
@@ -243,16 +208,16 @@ MoesifHandler(skip_event=lambda kwargs, event: event["response"]["status"] == 20
 
 ## Sampling
 
+Sample rates are primarily managed from the Moesif dashboard, you can set per-user and per-company rates under **Governance Rules** without any code changes. The `sample_rate` option here is a local fallback for when no dashboard rule applies:
+
 ```python
-MoesifHandler(sample_rate=10)  # capture 10% of traffic
+MoesifHandler(sample_rate=10)  # fallback: capture 10% of traffic if no Moesif rule applies
 ```
 
-Per-user and per-company sample rates can also be configured directly in the Moesif dashboard under **Governance Rules**.
-
-> **Note:** Sampling only affects whether an event is logged to Moesif — it never affects the response returned to the user. Governance rules (blocking) are independent of sampling and always enforced.
+If not set, defaults to `100` (all traffic logged).
 
 ---
 
 ## License
 
-Apache 2.0 — see [LICENSE](LICENSE)
+Apache 2.0 - see [LICENSE](LICENSE)
