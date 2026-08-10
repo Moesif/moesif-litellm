@@ -20,8 +20,15 @@ except ImportError:
 
 
 def _make_block_exception(exc: "GovernanceBlockedException") -> Exception:
+    import json
     import litellm
-    message = str(exc)
+    body = exc.body
+    if isinstance(body, dict):
+        message = json.dumps(body)
+    elif body is not None:
+        message = str(body)
+    else:
+        message = str(exc)
     status = exc.status
 
     mock_request = httpx.Request(method="POST", url=DEFAULT_BASE_URL)
