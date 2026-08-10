@@ -3,7 +3,6 @@ import logging
 from typing import Optional
 
 import httpx
-from litellm._logging import verbose_logger
 from litellm.integrations.custom_batch_logger import CustomBatchLogger
 
 logger = logging.getLogger(__name__)
@@ -92,7 +91,7 @@ class MoesifHandler(CustomBatchLogger):
             request_route=f"{CHAT_COMPLETIONS}/{model}",
         )
         if exc:
-            verbose_logger.warning(
+            logger.warning(
                 "Moesif governance: blocking request (sync) for user=%s company=%s rule=%s",
                 user_id, company_id, exc.rule_id,
             )
@@ -120,7 +119,7 @@ class MoesifHandler(CustomBatchLogger):
             request_route=f"{CHAT_COMPLETIONS}/{model}",
         )
         if exc:
-            verbose_logger.warning(
+            logger.warning(
                 "Moesif governance: blocking request for user=%s company=%s rule=%s",
                 user_id, company_id, exc.rule_id,
             )
@@ -154,7 +153,7 @@ class MoesifHandler(CustomBatchLogger):
                 self.log_queue.append(event)
                 should_flush = len(self.log_queue) >= self.batch_size
             if should_flush:
-                await self.async_send_batch()
+                await self._send_batch_now()
 
     async def async_log_failure_event(self, kwargs, response_obj, start_time, end_time):
         self._ensure_flush_task()
@@ -177,7 +176,7 @@ class MoesifHandler(CustomBatchLogger):
                 self.log_queue.append(event)
                 should_flush = len(self.log_queue) >= self.batch_size
             if should_flush:
-                await self.async_send_batch()
+                await self._send_batch_now()
 
     def log_success_event(self, kwargs, response_obj, start_time, end_time):
         try:
@@ -204,11 +203,13 @@ class MoesifHandler(CustomBatchLogger):
             self._sync_send([event])
 
     async def async_send_batch(self):
-        async with self.flush_lock:
-            if not self.log_queue:
-                return
-            batch = self.log_queue[:]
-            self.log_queue = []
+        # Called by base class flush_queue (which already holds flush_lock)
+        # and by _send_batch_now (which also holds flush_lock). Do not acquire here.
+        if not self.log_queue:
+            return
+
+        batch = self.log_queue[:]
+        self.log_queue = []
 
         try:
             client = await self._get_http_client()
@@ -217,15 +218,13 @@ class MoesifHandler(CustomBatchLogger):
                 json=batch,
             )
             if response.status_code != 201:
-                async with self.flush_lock:
-                    self.log_queue = batch + self.log_queue
-                verbose_logger.warning(
+                self.log_queue = batch + self.log_queue
+                logger.warning(
                     "Moesif: unexpected HTTP %s sending %d events; re-queued",
                     response.status_code, len(batch),
                 )
         except Exception:
-            async with self.flush_lock:
-                self.log_queue = batch + self.log_queue
+            self.log_queue = batch + self.log_queue
             raise
 
     async def _get_http_client(self) -> httpx.AsyncClient:
@@ -241,7 +240,8 @@ class MoesifHandler(CustomBatchLogger):
         return self._http_client
 
     async def _send_batch_now(self):
-        await self.async_send_batch()
+        async with self.flush_lock:
+            await self.async_send_batch()
 
     def _sync_send(self, batch: list):
         try:
@@ -258,12 +258,12 @@ class MoesifHandler(CustomBatchLogger):
                     json=batch,
                 )
                 if response.status_code != 201:
-                    verbose_logger.warning(
+                    logger.warning(
                         "Moesif: unexpected HTTP %s sending %d events (sync)",
                         response.status_code, len(batch),
                     )
         except Exception:
-            verbose_logger.exception("Moesif: error sending events (sync)")
+            logger.warning("Moesif: error sending events (sync)", exc_info=True)
 
     def _build_blocked_event(self, data: dict, exc: "GovernanceBlockedException", user_id, company_id) -> dict:
         import datetime
@@ -301,7 +301,7 @@ class MoesifHandler(CustomBatchLogger):
                 json=[self._build_blocked_event(data, exc, user_id, company_id)],
             )
         except Exception:
-            verbose_logger.exception("Moesif: error sending blocked event")
+            logger.warning("Moesif: error sending blocked event", exc_info=True)
 
     def _ensure_flush_task(self):
         if self._flush_task is None or self._flush_task.done():
