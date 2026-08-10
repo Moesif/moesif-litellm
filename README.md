@@ -1,6 +1,12 @@
 # moesif-litellm
 
+[![PyPI version](https://badge.fury.io/py/moesif-litellm.svg)](https://pypi.org/project/moesif-litellm/)
+[![Python](https://img.shields.io/pypi/pyversions/moesif-litellm)](https://pypi.org/project/moesif-litellm/)
+[![License](https://img.shields.io/pypi/l/moesif-litellm)](LICENSE)
+
 Moesif plugin for [LiteLLM](https://github.com/BerriAI/litellm). Works in both **SDK mode** and **proxy mode**.
+
+[Moesif](https://www.moesif.com) is an API analytics and governance platform. This plugin automatically captures LLM requests and responses so you can monitor usage, track costs, enforce governance rules, and analyze traffic by user or company — with no changes to your LLM calls.
 
 ## What it does
 
@@ -26,6 +32,11 @@ Events are queued in memory and flushed to `POST /v1/events/batch` in the backgr
 In **sync mode** (`litellm.completion`) each event is sent immediately via a blocking HTTP call. In **async mode** (`litellm.acompletion` / proxy) events are batched and flushed on the background timer.
 
 ---
+
+## Prerequisites
+
+- Python >= 3.9
+- LiteLLM >= 1.0.0
 
 ## Installation
 
@@ -235,3 +246,13 @@ MoesifHandler(skip_event=lambda kwargs, event: event["response"]["status"] == 20
 ```python
 MoesifHandler(sample_rate=10)  # capture 10% of traffic
 ```
+
+Per-user and per-company sample rates can also be configured directly in the Moesif dashboard under **Governance Rules**.
+
+> **Note:** Sampling only affects whether an event is logged to Moesif — it never affects the response returned to the user. Governance rules (blocking) are independent of sampling and always enforced.
+
+---
+
+## License
+
+Apache 2.0 — see [LICENSE](LICENSE)
