@@ -26,8 +26,8 @@ Events are queued in memory and flushed to `POST /v1/events/batch` in the backgr
 
 ## Prerequisites
 
-- Python >= 3.9
-- LiteLLM >= 1.0.0
+- Python >= 3.10
+- LiteLLM >= 1.82.0
 
 ## Installation
 
