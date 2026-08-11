@@ -27,6 +27,7 @@ env/
 .pytest_cache/
 .coverage
 htmlcov/
+.tox/
 
 # macOS
 .DS_Store
